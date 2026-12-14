@@ -2,7 +2,7 @@
 
 Given the [example config](setup.md) ([for Umbraco here](setup-umbraco.md)), you can now request remote images using the path `/remote/https://test.com/path/to/img.jpg`.
 
-If using the RemoteUrlPrefix option, you can omit everything stated in the config. Eg. having set RemoteUrlPrefix to `https://test.com`, you can request images at `/remote/path/to/img.jpg`, which would then resolve to `https://test.com/path/to/img.jpg`.
+If using the RemoteUrlPrefix option, you can omit everything stated in the config. Eg. having set RemoteUrlPrefix to `https://test.com/`, you can request images at `/remote/path/to/img.jpg`, which would then resolve to `https://test.com/path/to/img.jpg`.
 
 ## IIS / IIS Express note
 
@@ -36,7 +36,8 @@ By default, no query string parameters from the incoming request are forwarded t
     "Settings": [
       {
         "Prefix": "/remote",
-        "AllowAllDomains": true,
+        "RemoteUrlPrefix": "https://yourserver.com/",
+        "AllowedDomains": ["yourserver.com"],
         "PassThroughParameters": ["id", "format"]
       }
     ]
@@ -63,23 +64,28 @@ In the example above (with `PassThroughParameters: ["id", "format"]`):
 
 You can disable the marker entirely by setting `QueryParameterMarker` to `null` or empty string in your options.
 
-## Resolving "local" URL by remote URL
+## Generating a local URL
 
-If you don't like to hardcode URLs to images like the above, there is an extension method in `ImageSharpCommunity.Providers.Remote.Helpers` you can use to resolve the local URL.
-
-You need to inject the RemoteImageProviderOptions in first, and then you call it like `uri.GetRemoteImageProviderUrl(options)`
-
-Heres an example in a Razor view:
+Use `GetRemoteImageProviderUrl` with an allowed source. With the configuration above, this example returns `/remote/image.png?id=123`. The helper removes the configured remote prefix and includes only the allowed query parameters, once each in their original order. Without a remote prefix, the local path includes the full scheme and host.
 
 ```cshtml
-@using ImageSharpCommunity.Providers.Remote;
-@using ImageSharpCommunity.Providers.Remote.Configuration;
-@inject IOptions<RemoteImageProviderOptions> RemoteImageProviderOptions;
+@using ImageSharpCommunity.Providers.Remote
+@using ImageSharpCommunity.Providers.Remote.Configuration
+@using Microsoft.Extensions.Options
+@inject IOptions<RemoteImageProviderOptions> RemoteOptions
 @{
-    var uri = new Uri("https://test.com/path/to/image.jpg");
-    var localUrl = uri.GetRemoteImageProviderUrl(RemoteImageProviderOptions.Value); // "/remote/https://test.com/path/to/img.jpg"
+    var uri = new Uri("https://yourserver.com/image.png?id=123&skip=1");
+    var localUrl = uri.GetRemoteImageProviderUrl(RemoteOptions.Value);
 }
 ```
 
-- [Setup](https://github.com/skttl/ImageSharpCommunity.Providers.Remote/blob/main/docs/setup.md) ([Umbraco](https://github.com/skttl/ImageSharpCommunity.Providers.Remote/blob/main/docs/setup-umbraco.md))
-- [Configuration](https://github.com/skttl/ImageSharpCommunity.Providers.Remote/blob/main/docs/configuration.md)
+The helper returns `null` if no setting allows the source. It does not append the marker automatically. To keep resizing local, append `&_iscpr&width=400` to the example URL. Use `?_iscpr&width=400` if the generated URL has no query string.
+
+## Upgrading to 1.4.0 or 4.1.0
+
+Applications using the standard middleware need no new settings. If you call the provider directly, `IsValidRequest` checks the path, URL and domain locally. Await `GetAsync` and handle a null resolver before reading the image.
+
+`OpenReadAsync` now returns a forward-only stream. Dispose it after use and avoid relying on `Length`, `Position` or `Seek`. An interrupted HTTP request cancels the download. See [configuration](configuration.md) for timeouts, size limits and metadata caching.
+
+- [Setup](setup.md) ([Umbraco](setup-umbraco.md))
+- [Configuration](configuration.md)
