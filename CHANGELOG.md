@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [Umbraco 19.0.0]
+
+- Update ImageSharpCommunity.Providers.Remote to 4.1.0 for asynchronous verification, shared metadata and streamed downloads with cancellation.
+- Target the stable Umbraco 19.0.0 packages on .NET 11.
+
 ## [4.1.0]
 
 - Stream image downloads with byte limits, timeouts and cancellation. The returned stream is forward-only. Dispose it after use.

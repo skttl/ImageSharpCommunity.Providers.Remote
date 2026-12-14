@@ -14,7 +14,7 @@ Version 4 targets .NET 8 or later and uses ImageSharp.Web 4. The package major v
 
 ImageSharp.Web 4 requires a [Six Labors license](https://docs.sixlabors.com/articles/imagesharp.web/) for Release builds. This repository includes an assembly-scoped Community license in `sixlabors.lic`, configured through `Directory.Build.props`, for building the named open-source assemblies locally and in CI. It expires on 2028-02-10. Six Labors permits publishing assembly-scoped Community licenses; unrestricted and commercial license keys must remain private.
 
-Publish `ImageSharpCommunity.Providers.Remote` 4.0.0 before publishing the Umbraco 19 package. The build workflow uses a local package to verify both packages before publication.
+Umbraco 19.0.0 uses provider 4.1.0. For Umbraco 17, use Umbraco.Community.ImageSharpRemoteImages 17.5.0 with provider 1.4.0.
 
 You can install the library via NuGet.
 
