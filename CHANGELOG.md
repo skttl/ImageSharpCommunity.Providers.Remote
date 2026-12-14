@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [Umbraco 17.5.0]
+
+- Update ImageSharpCommunity.Providers.Remote to 1.4.0 for asynchronous verification, shared metadata and streamed downloads with cancellation.
+
 ## [1.3.0]
 
 ### Added

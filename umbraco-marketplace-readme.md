@@ -8,10 +8,12 @@ Umbraco.Community.ImageSharpRemoteImages is a package wrapping [ImageSharpCommun
 
 ## Installation
 
+Version 17.5.0 targets Umbraco 17 and .NET 10. It uses ImageSharpCommunity.Providers.Remote 1.4.0 for streamed downloads, cancellation and shared source metadata. Existing installations can keep their provider settings.
+
 You can install the library via NuGet.
 
 ```bash
-dotnet add package Umbraco.Community.ImageSharpRemoteImages --version VERSION_NUMBER
+dotnet add package Umbraco.Community.ImageSharpRemoteImages --version 17.5.0
 ```
 
 ## Documentation
