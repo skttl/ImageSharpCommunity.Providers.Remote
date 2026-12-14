@@ -4,7 +4,7 @@ The `RemoteImageProviderOptions` class provides the following configuration opti
 
 - `Settings`: A list of the different allowed sources for images. 
 
-- `FallbackMaxAge`: Specifies a fallback max age for the image being loaded. Used if the server does not return a cache-control header. By default, it is set to `0.01:00:00` (1 hour).
+- `FallbackMaxAge` defaults to one hour (`01:00:00`). When a successful `HEAD` response has no `Cache-Control: max-age`, the provider uses this value for the source metadata cache. Set it to zero to skip fallback caching. An explicit `max-age` takes precedence.
 
 - `QueryParameterMarker`: A query string parameter name used as a divider in the incoming request URL. Parameters appearing **before** this marker are eligible to be forwarded to the remote URL (subject to `PassThroughParameters`). Parameters appearing **after** this marker are ignored for remote forwarding and remain available for ImageSharp processing. Set to `null` or empty to disable. Default is `"_iscpr"`.
 
@@ -15,9 +15,9 @@ Each setting (`RemoteImageProviderSetting`) provides the following configuration
 
 - `RemoteUrlPrefix` (optional): Prefixes the URL on the server. For example, setting this to `https://test.com/` allows requests like `/remote/test.png` to download `https://test.com/test.png`. Note: You still need to allow the specific domain in the `AllowedDomains` setting.
 
-- `MaxBytes`: Specifies the maximum allowable download size in bytes. By default, it is set to `10485760` bytes (10 MB).
+- `MaxBytes` limits the download to `10485760` bytes (10 MiB) by default. The provider checks `Content-Length` before reading and enforces the limit while streaming, including when the server omits the header. Exceeding it throws `HttpRequestException`.
 
-- `Timeout`: Sets the timeout for a request in milliseconds. By default, it is set to `180000` milliseconds (180 seconds - 3 minutes).
+- `Timeout` defaults to `180000` milliseconds (3 minutes) per HTTP request. The deadline for a `GET` includes reading the response body.
 
 - `UserAgent`: Sets a user agent value for the request. This can be useful for interacting with social networks. By default, it is set to `"ImageSharpRemoteProvider/[current version]"`.
 
@@ -31,17 +31,19 @@ Each setting (`RemoteImageProviderSetting`) provides the following configuration
 
 - `AdditionalOptions`: Allows specifying additional `RemoteImageProviderOptions` instances. This can be useful when you have multiple configurations with different prefixes or other settings.
 
-- `VerifyUrl`: Boolean value. If set to true, the URL will be verified before downloading the image. This can be useful to prevent downloading and processing images returning 404 or other error codes. By default, it is set to `true`.
+- `VerifyUrl` defaults to `true`. `GetAsync` checks the HTTP status using a `HEAD` request or cached metadata and returns `null` for an unsuccessful status. Disabling verification defers the metadata request until ImageSharp needs it. ImageSharp may still issue `HEAD` requests.
 
 - `PassThroughAllParameters`: Boolean value. If set to true, all eligible query string parameters from the incoming request are forwarded to the remote URL. When true, `PassThroughParameters` is ignored. Default is false.
 
 - `PassThroughParameters`: A list of query string parameter names from the incoming request that should be forwarded to the remote URL. Ignored when `PassThroughAllParameters` is true. Empty by default (forward none).
 
-Please note that these options provide customization and control over how remote images are loaded and processed. You can adjust these options according to your specific requirements.
+## Source metadata cache
 
-Don't forget to configure these options in your application's services configuration as shown in the Usage section of this README.
+The provider shares successful `HEAD` results in memory across image variants with the same provider setting and remote URL, including forwarded query parameters. For example, changing a local width can reuse metadata. Changing a forwarded image ID selects a different source.
 
-Please refer to the documentation or the XML comments in the code for more information about each option and its usage.
+The provider skips storage for `no-store`, `no-cache`, `private` and non-positive lifetimes. Verification can still supply metadata within the same request. The processed image cache is managed separately by ImageSharp.Web.
 
-- [Setup](https://github.com/skttl/ImageSharpCommunity.Providers.Remote/blob/main/docs/setup.md) ([Umbraco](https://github.com/skttl/ImageSharpCommunity.Providers.Remote/blob/main/docs/setup-umbraco.md))
-- [Usage](https://github.com/skttl/ImageSharpCommunity.Providers.Remote/blob/main/docs/usage.md)
+Concurrent requests for the same source share a pending `HEAD`. Disconnecting one client cancels its wait. When the last client disconnects, the provider cancels the shared request.
+
+- [Setup](setup.md) ([Umbraco](setup-umbraco.md))
+- [Usage](usage.md)
