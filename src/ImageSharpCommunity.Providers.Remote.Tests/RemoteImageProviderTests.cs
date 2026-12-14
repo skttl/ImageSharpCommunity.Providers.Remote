@@ -1,11 +1,9 @@
-using System.Net;
 using ImageSharpCommunity.Providers.Remote.Configuration;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
-using RichardSzalay.MockHttp;
 using SixLabors.ImageSharp.Web.Resolvers;
 using Xunit;
 
@@ -118,39 +116,12 @@ public class RemoteImageProviderTests
     }
 
     [Fact]
-    public void IsValidRequest_VerifyUrl_ReturnsTrueWhenRemoteReturns200()
+    public void IsValidRequest_VerifyUrl_DoesNotContactServer()
     {
-        var mockHttp = new MockHttpMessageHandler();
-        mockHttp.When(HttpMethod.Head, "https://example.com/image.png")
-                .Respond(HttpStatusCode.OK);
+        var provider = BuildProvider(
+            Mock.Of<IHttpClientFactory>(), BuildOptions("/remote", verifyUrl: true));
 
-        var factory = new Mock<IHttpClientFactory>();
-        factory.Setup(f => f.CreateClient(It.IsAny<string>()))
-               .Returns(new HttpClient(mockHttp));
-
-        var options = BuildOptions("/remote", allowAll: true, verifyUrl: true, userAgent: Guid.NewGuid().ToString());
-        var provider = BuildProvider(factory.Object, options);
-        var ctx = BuildContext("/remote/https://example.com/image.png");
-
-        Assert.True(provider.IsValidRequest(ctx));
-    }
-
-    [Fact]
-    public void IsValidRequest_VerifyUrl_ReturnsFalseWhenRemoteReturns404()
-    {
-        var mockHttp = new MockHttpMessageHandler();
-        mockHttp.When(HttpMethod.Head, "https://example.com/image.png")
-                .Respond(HttpStatusCode.NotFound);
-
-        var factory = new Mock<IHttpClientFactory>();
-        factory.Setup(f => f.CreateClient(It.IsAny<string>()))
-               .Returns(new HttpClient(mockHttp));
-
-        var options = BuildOptions("/remote", allowAll: true, verifyUrl: true, userAgent: Guid.NewGuid().ToString());
-        var provider = BuildProvider(factory.Object, options);
-        var ctx = BuildContext("/remote/https://example.com/image.png");
-
-        Assert.False(provider.IsValidRequest(ctx));
+        Assert.True(provider.IsValidRequest(BuildContext("/remote/https://example.com/image.png")));
     }
 
     // ---------------------------------------------------------------------------

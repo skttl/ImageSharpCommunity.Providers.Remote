@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Text;
-using System.Text.RegularExpressions;
 using ImageSharpCommunity.Providers.Remote.Configuration;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -59,15 +58,7 @@ public static class Helpers
     /// <returns>True if the path is valid for the specified setting, false otherwise.</returns>
     public static bool IsValidForSetting(this Uri uri, RemoteImageProviderSetting setting)
     {
-        return setting.AllowAllDomains
-            || setting.AllowedDomains.Contains("*")
-            || setting.AllowedDomains.Contains(uri.Host)
-            || setting.AllowedDomains.Any(d =>
-            {
-                var pattern = Regex.Escape(d).Replace("\\*", "(.*)");
-                return Regex.IsMatch(uri.Host, $"^{pattern}$");
-            })
-            || setting.AllowedDomainsRegex.Any(pattern => Regex.IsMatch(uri.Host, pattern));
+        return setting.AllowAllDomains || setting.Rules.AllowsHost(uri.Host);
     }
 
     /// <summary>
@@ -83,69 +74,9 @@ public static class Helpers
         QueryString queryString = default
     )
     {
-        if (
-            !path.HasValue
-            || path.GetMatchingRemoteImageProviderSetting(options)
-                is not RemoteImageProviderSetting setting
-            || setting.Prefix is not string prefix
-            || path.Value.Length <= prefix.Length
-        )
-        {
-            return null;
-        }
-
-        var remoteUrl = setting.RemoteUrlPrefix + path.Value?[(prefix.Length + 1)..];
-        remoteUrl = remoteUrl?.Replace(" ", "%20");
-
-        if (
-            remoteUrl is not null
-            && queryString.HasValue
-            && (setting.PassThroughAllParameters || setting.PassThroughParameters.Count > 0)
-        )
-        {
-            var rawQuery = queryString.Value!.TrimStart('?');
-            var allParams = rawQuery
-                .Split('&', StringSplitOptions.RemoveEmptyEntries)
-                .Select(p =>
-                {
-                    var eq = p.IndexOf('=');
-                    return eq >= 0
-                        ? (
-                            Key: Uri.UnescapeDataString(p[..eq]),
-                            Value: (string?)Uri.UnescapeDataString(p[(eq + 1)..])
-                        )
-                        : (Key: Uri.UnescapeDataString(p), Value: (string?)null);
-                });
-
-            var markerKey = options.QueryParameterMarker;
-            var eligibleParams = !string.IsNullOrEmpty(markerKey)
-                ? allParams.TakeWhile(p =>
-                    !string.Equals(p.Key, markerKey, StringComparison.OrdinalIgnoreCase)
-                )
-                : allParams;
-
-            var passThroughSet = new HashSet<string>(
-                setting.PassThroughParameters,
-                StringComparer.OrdinalIgnoreCase
-            );
-            var passThrough = string.Join(
-                "&",
-                eligibleParams
-                    .Where(p => setting.PassThroughAllParameters || passThroughSet.Contains(p.Key))
-                    .Select(p =>
-                        p.Value is not null
-                            ? $"{Uri.EscapeDataString(p.Key)}={Uri.EscapeDataString(p.Value)}"
-                            : Uri.EscapeDataString(p.Key)
-                    )
-            );
-
-            if (!string.IsNullOrEmpty(passThrough))
-            {
-                remoteUrl += (remoteUrl.Contains('?') ? "&" : "?") + passThrough;
-            }
-        }
-
-        return remoteUrl;
+        return path.GetMatchingRemoteImageProviderSetting(options) is { } setting
+            ? new RemoteImageRequest(path, queryString, options, setting).SourceUrl
+            : null;
     }
 
     /// <summary>
@@ -240,14 +171,14 @@ public static class Helpers
         var sb = new StringBuilder();
         sb.Append(setting.Prefix);
 
-        var path = uri.ToString();
+        var path = uri.GetLeftPart(UriPartial.Path);
 
         if (
             string.IsNullOrWhiteSpace(setting.RemoteUrlPrefix) == false
             && Uri.TryCreate(setting.RemoteUrlPrefix, UriKind.Absolute, out Uri? remoteUri)
-            && remoteUri?.ToString() is string remoteUrl
         )
         {
+            var remoteUrl = remoteUri.GetLeftPart(UriPartial.Path);
             if (path.StartsWith(remoteUrl, StringComparison.OrdinalIgnoreCase))
             {
                 path = path[remoteUrl.TrimEnd('/').Length..];
@@ -261,43 +192,10 @@ public static class Helpers
 
         sb.Append(path);
 
-        var rawQuery = uri.Query.TrimStart('?');
-        if (!string.IsNullOrEmpty(rawQuery))
+        var query = RemoteImageRequest.FilterQuery(uri.Query, setting, marker: null, includeKey: false);
+        if (query.Encoded.Length > 0)
         {
-            var allParams = rawQuery
-                .Split('&', StringSplitOptions.RemoveEmptyEntries)
-                .Select(p =>
-                {
-                    var eq = p.IndexOf('=');
-                    return eq >= 0
-                        ? (
-                            Key: Uri.UnescapeDataString(p[..eq]),
-                            Value: (string?)Uri.UnescapeDataString(p[(eq + 1)..])
-                        )
-                        : (Key: Uri.UnescapeDataString(p), Value: (string?)null);
-                });
-
-            var passThroughSet = setting.PassThroughAllParameters
-                ? null
-                : new HashSet<string>(
-                    setting.PassThroughParameters,
-                    StringComparer.OrdinalIgnoreCase
-                );
-
-            var kept = allParams
-                .Where(p => passThroughSet is null || passThroughSet.Contains(p.Key))
-                .Select(p =>
-                    p.Value is not null
-                        ? $"{Uri.EscapeDataString(p.Key)}={Uri.EscapeDataString(p.Value)}"
-                        : Uri.EscapeDataString(p.Key)
-                )
-                .ToList();
-
-            if (kept.Count > 0)
-            {
-                sb.Append('?');
-                sb.Append(string.Join("&", kept));
-            }
+            sb.Append('?').Append(query.Encoded);
         }
 
         return sb.ToString();

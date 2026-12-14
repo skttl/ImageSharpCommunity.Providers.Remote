@@ -425,10 +425,7 @@ public class HelpersTests
 
         var result = uri.GetRemoteImageProviderUrl(options);
 
-        Assert.NotNull(result);
-        Assert.StartsWith("/remote", result);
-        Assert.Contains("image.png", result);
-        Assert.Contains("_iscpr", result);
+        Assert.Equal("/remote/https://example.com/image.png", result);
     }
 
     [Fact]
@@ -450,9 +447,7 @@ public class HelpersTests
 
         var result = uri.GetRemoteImageProviderUrl(options);
 
-        Assert.NotNull(result);
-        Assert.StartsWith("/remote/photos/image.png", result);
-        Assert.Contains("_iscpr", result);
+        Assert.Equal("/remote/photos/image.png", result);
     }
 
     [Fact]
@@ -474,10 +469,7 @@ public class HelpersTests
 
         var result = uri.GetRemoteImageProviderUrl(options);
 
-        Assert.Contains("id=123", result);
-        Assert.DoesNotContain("secret", result);
-        Assert.Contains("_iscpr", result);
-        Assert.True(result!.IndexOf("id=123") < result.IndexOf("_iscpr"));
+        Assert.Equal("/remote/https://example.com/image.png?id=123", result);
     }
 
     [Fact]
@@ -499,10 +491,7 @@ public class HelpersTests
 
         var result = uri.GetRemoteImageProviderUrl(options);
 
-        Assert.Contains("id=123", result);
-        Assert.Contains("format=webp", result);
-        Assert.Contains("_iscpr", result);
-        Assert.True(result!.IndexOf("format=webp") < result.IndexOf("_iscpr"));
+        Assert.Equal("/remote/https://example.com/image.png?id=123&format=webp", result);
     }
 
     [Fact]
@@ -520,7 +509,7 @@ public class HelpersTests
 
         var result = uri.GetRemoteImageProviderUrl(options);
 
-        Assert.Equal("/remote/image.png", result);
+        Assert.Equal("/remote/https://example.com/image.png", result);
     }
 
     [Fact]
@@ -542,9 +531,7 @@ public class HelpersTests
 
         var result = uri.GetRemoteImageProviderUrl(options);
 
-        Assert.StartsWith("/remote/image.png?_iscpr", result);
-        Assert.DoesNotContain("width", result);
-        Assert.DoesNotContain("format", result);
+        Assert.Equal("/remote/https://example.com/image.png", result);
     }
 
     [Fact]
@@ -566,9 +553,7 @@ public class HelpersTests
 
         var result = uri.GetRemoteImageProviderUrl(options);
 
-        Assert.StartsWith("/remote/image.png?_iscpr", result);
-        Assert.DoesNotContain("id", result);
-        Assert.DoesNotContain("format", result);
+        Assert.Equal("/remote/https://example.com/image.png", result);
     }
 
     [Fact]
@@ -590,20 +575,15 @@ public class HelpersTests
 
         var result = uri.GetRemoteImageProviderUrl(options);
 
-        Assert.Contains("id=123", result);
-        Assert.Contains("format=webp", result);
-        Assert.DoesNotContain("secret", result);
-        Assert.DoesNotContain("token", result);
-        Assert.Contains("_iscpr", result);
-        Assert.True(result!.IndexOf("format=webp") < result.IndexOf("_iscpr"));
+        Assert.Equal("/remote/https://example.com/image.png?id=123&format=webp", result);
     }
 
     [Fact]
-    public void GetRemoteImageProviderUrl_AppendsMarkerOnly_WhenNoQueryString()
+    public void GetRemoteImageProviderUrl_DoesNotAppendCustomMarker_WhenNoQueryString()
     {
         var options = new RemoteImageProviderOptions
         {
-            QueryParameterMarker = "_iscpr",
+            QueryParameterMarker = "custom",
             Settings = new List<RemoteImageProviderSetting>
             {
                 new RemoteImageProviderSetting("/remote") { AllowAllDomains = true }
@@ -613,11 +593,11 @@ public class HelpersTests
 
         var result = uri.GetRemoteImageProviderUrl(options);
 
-        Assert.Equal("/remote/image.png?_iscpr", result);
+        Assert.Equal("/remote/https://example.com/image.png", result);
     }
 
     [Fact]
-    public void GetRemoteImageProviderUrl_AppendsMarkerAfterParams_WhenPassThroughAllParametersAndQueryString()
+    public void GetRemoteImageProviderUrl_AppendsQueryOnlyOnce_WhenPassThroughAllParameters()
     {
         var options = new RemoteImageProviderOptions
         {
@@ -635,7 +615,23 @@ public class HelpersTests
 
         var result = uri.GetRemoteImageProviderUrl(options);
 
-        Assert.Equal("/remote/image.png?id=123&_iscpr", result);
+        Assert.Equal("/remote/https://example.com/image.png?id=123", result);
+    }
+
+    [Fact]
+    public void GetRemoteImageProviderUrl_RoundTripsAllowedParametersWithRemotePrefix()
+    {
+        var options = BuildOptions("/remote", remoteUrlPrefix: "https://cdn.example.com/photos/");
+        options.Settings[0].PassThroughParameters.AddRange(new[] { "id", "flag" });
+        var uri = new Uri("https://cdn.example.com/photos/image.png?id=a%26b&skip=1&id=2&flag#preview");
+
+        var local = uri.GetRemoteImageProviderUrl(options);
+
+        Assert.Equal("/remote/image.png?id=a%26b&id=2&flag", local);
+        var request = new Uri("https://local.example" + local + "&_iscpr&width=400");
+        var source = new PathString(request.AbsolutePath).GetSourceUrlForRemoteImageProviderUrl(
+            options, new QueryString(request.Query));
+        Assert.Equal("https://cdn.example.com/photos/image.png?id=a%26b&id=2&flag", source);
     }
 
     // ---------------------------------------------------------------------------
