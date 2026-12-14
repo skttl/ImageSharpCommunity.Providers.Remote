@@ -14,7 +14,7 @@ public class RemoteImageProvider : IImageProvider
     private readonly RemoteImageProviderOptions _options;
     private readonly ILogger<RemoteImageProvider> _logger;
     private readonly ILogger<RemoteImageResolver> _resolverLogger;
-    private readonly IMemoryCache _cache;
+    private readonly SourceMetadataCache _metadata;
 
     public RemoteImageProvider(
         IHttpClientFactory clientFactory,
@@ -28,7 +28,7 @@ public class RemoteImageProvider : IImageProvider
         _options = options.Value;
         _logger = logger;
         _resolverLogger = resolverLogger;
-        _cache = cache;
+        _metadata = new SourceMetadataCache(cache);
     }
 
     public ProcessingBehavior ProcessingBehavior => ProcessingBehavior.All;
@@ -40,141 +40,60 @@ public class RemoteImageProvider : IImageProvider
         set => _match = value;
     }
 
-    public bool IsValidRequest(HttpContext context)
+    public bool IsValidRequest(HttpContext context) => GetSource(context) is not null;
+
+    private (RemoteImageProviderSetting Setting, string Url)? GetSource(HttpContext context)
     {
-        if (
-            context.Request.Path.GetMatchingRemoteImageProviderSetting(_options)
-            is not RemoteImageProviderSetting setting
-        )
+        var request = RemoteImageRequest.Get(context, _options);
+        if (request is null)
         {
-            _logger.LogDebug(
-                "No matching remote image provider setting found for path: {path}",
-                context.Request.Path
-            );
-            return false;
+            RemoteLog.NoMatch(_logger, context.Request.Path);
+            return null;
         }
-        if (
-            context.Request.Path.GetSourceUrlForRemoteImageProviderUrl(
-                _options,
-                context.Request.QueryString
-            )
-            is not string url
-        )
+
+        if (request.SourceUrl is not string url)
         {
-            _logger.LogDebug("Source url for path {path} returned null", context.Request.Path);
-            return false;
+            RemoteLog.NoUrl(_logger, context.Request.Path);
+            return null;
         }
-        if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) || uri is null)
+
+        var setting = request.Setting;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
         {
-            _logger.LogDebug(
-                "Source url ({url}) for path {path} could not be parsed",
-                url,
-                context.Request.Path
-            );
-            return false;
+            RemoteLog.InvalidUrl(_logger, url, context.Request.Path);
+            return null;
         }
         if (!uri.IsValidForSetting(setting))
         {
-            _logger.LogDebug(
-                "Source url ({url}) for path {path} is not valid for setting with prefix {setting}",
-                url,
-                context.Request.Path,
-                setting.Prefix
-            );
-            return false;
-        }
-        if (!UrlReturnsSuccess(setting, uri))
-        {
-            _logger.LogDebug(
-                "Source url ({url}) for path {path} did not return success",
-                url,
-                context.Request.Path
-            );
-            return false;
+            RemoteLog.InvalidDomain(_logger, url, context.Request.Path, setting.Prefix);
+            return null;
         }
 
-        return true;
+        return (setting, url);
     }
 
-    public Task<IImageResolver?> GetAsync(HttpContext context)
+    public async Task<IImageResolver?> GetAsync(HttpContext context)
     {
-        if (
-            context.Request.Path.GetSourceUrlForRemoteImageProviderUrl(
-                _options,
-                context.Request.QueryString
-            )
-                is not string url
-            || context.Request.Path.GetMatchingRemoteImageProviderSetting(_options)
-                is not RemoteImageProviderSetting options
-        )
+        if (GetSource(context) is not (var setting, var url))
         {
-            _logger.LogDebug(
-                "No matching remote image provider setting found for path: {path}",
-                context.Request.Path
-            );
-            return Task.FromResult((IImageResolver?)null);
+            return null;
         }
-        else
+
+        var resolver = new RemoteImageResolver(_clientFactory, url, setting, _resolverLogger, _options)
         {
-            _logger.LogDebug(
-                "Found matching remote image provider setting for path: {path}",
-                context.Request.Path
-            );
-            return Task.FromResult(
-                (IImageResolver?)
-                    new RemoteImageResolver(_clientFactory, url, options, _resolverLogger, _options)
-            );
-        }
+            MetadataCache = _metadata,
+            RequestAborted = context.RequestAborted
+        };
+        return await resolver.VerifyAsync() ? resolver : null;
     }
 
     private bool IsMatch(HttpContext context)
     {
-        if (context.Request.Path.GetMatchingRemoteImageProviderSetting(_options) is null)
+        if (RemoteImageRequest.Get(context, _options) is null)
         {
-            _logger.LogDebug(
-                "No matching remote image provider setting found for path: {path}",
-                context.Request.Path
-            );
+            RemoteLog.NoMatch(_logger, context.Request.Path);
             return false;
         }
         return true;
-    }
-
-    private bool UrlReturnsSuccess(RemoteImageProviderSetting setting, Uri uri)
-    {
-        if (setting.VerifyUrl == false)
-        {
-            _logger.LogDebug(
-                "Skipping verification of URL {Url} as VerifyUrl is set to false",
-                uri
-            );
-            return true;
-        }
-
-        if (_cache.TryGetValue(nameof(RemoteImageProvider) + uri, out bool cachedResult))
-        {
-            _logger.LogDebug("Using cached result for URL {Url}", uri);
-            return cachedResult;
-        }
-
-        var client = _clientFactory.GetRemoteImageProviderHttpClient(setting);
-        var request = new HttpRequestMessage(HttpMethod.Head, uri);
-        var response = client.SendAsync(request).Result;
-
-        if (response.Headers.CacheControl?.MaxAge is not null)
-        {
-            _logger.LogDebug(
-                "Setting cache for URL {Url} with MaxAge {MaxAge}",
-                uri,
-                response.Headers.CacheControl.MaxAge
-            );
-            _cache.Set(
-                nameof(RemoteImageProvider) + uri,
-                response.IsSuccessStatusCode,
-                response.Headers.CacheControl.MaxAge ?? _options.FallbackMaxAge
-            );
-        }
-
-        return response.IsSuccessStatusCode;
     }
 }

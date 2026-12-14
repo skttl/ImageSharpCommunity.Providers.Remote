@@ -74,5 +74,20 @@ public class RemoteImageProviderSetting
     /// </summary>
     public List<string> PassThroughParameters { get; set; } = new List<string>();
 
+    private volatile RemoteImageRules? _rules;
+
+    internal RemoteImageRules Rules
+    {
+        get
+        {
+            var rules = _rules;
+            if (rules is null || !rules.Matches(this))
+            {
+                _rules = rules = new RemoteImageRules(this);
+            }
+            return rules;
+        }
+    }
+
     internal string ClientDictionaryKey => $"{HttpClientName}_{UserAgent}_{Timeout}_{MaxBytes}";
 }
